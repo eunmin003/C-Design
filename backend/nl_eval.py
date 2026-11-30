@@ -1,7 +1,8 @@
 """
 꽉BBANG - 자연어 변환 평가 (eval_set.json 30문장)
 
-    python nl_eval.py
+    python nl_eval.py                  # 기본 문장 (eval_set.json)
+    python nl_eval.py eval_hard.json   # 어려운 문장
 
 지표
   - JSON 통과율: 오류 없이 조건으로 바뀐 비율
@@ -12,6 +13,7 @@
 """
 import csv
 import json
+import sys
 import time
 
 import nl
@@ -26,7 +28,9 @@ def top_criterion(importance):
 
 
 def main():
-    cases = json.load(open("eval_set.json", encoding="utf-8"))
+    path = sys.argv[1] if len(sys.argv) > 1 else "eval_set.json"
+    cases = json.load(open(path, encoding="utf-8"))
+    print(f"평가 파일: {path} ({len(cases)}문장)\n")
     rows = []
     n_ok = n_dest = 0
     n_top = n_top_total = 0
@@ -78,11 +82,12 @@ def main():
     print("숫자 조건 일치율   :", pct(n_num, n_num_total))
     print(f"모델: {nl.GEMINI_MODEL}")
 
-    with open("nl_eval_result.csv", "w", encoding="utf-8-sig", newline="") as f:
+    out = "nl_eval_result.csv" if path == "eval_set.json" else path.replace(".json", "_result.csv")
+    with open(out, "w", encoding="utf-8-sig", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
         w.writeheader()
         w.writerows(rows)
-    print("자세한 결과: nl_eval_result.csv")
+    print(f"자세한 결과: {out}")
 
 
 if __name__ == "__main__":

@@ -41,6 +41,26 @@ class Room {
         score = (j['score'] as num).toDouble(),
         cctvNearby = j['cctv_nearby'],
         lightNearby = j['light_nearby'];
+
+  /// 찜 목록을 폰에 저장할 때 사용 (fromJson과 같은 키)
+  Map<String, dynamic> toJson() => {
+        'tx_id': txId,
+        'rank': rank,
+        'lat': lat,
+        'lng': lng,
+        'dong': dong,
+        'house_type': houseType,
+        'deposit': deposit,
+        'rent': rent,
+        'area_m2': areaM2,
+        'build_year': buildYear,
+        'contract_date': contractDate,
+        'distance': distance,
+        'approx_location': approxLocation,
+        'score': score,
+        'cctv_nearby': cctvNearby,
+        'light_nearby': lightNearby,
+      };
 }
 
 class SearchResult {
@@ -154,10 +174,25 @@ Future<ParsedCondition> parseText(String text) async {
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'text': text}),
       )
-      .timeout(const Duration(seconds: 30));
+      .timeout(const Duration(seconds: 130)); // 서버가 Gemini를 최대 2번 기다림
   final body = jsonDecode(utf8.decode(res.bodyBytes));
   if (res.statusCode != 200) {
     throw Exception(body is Map && body['detail'] != null ? body['detail'] : '서버 오류 (${res.statusCode})');
   }
   return ParsedCondition.fromJson(body);
+}
+
+/// 학교 목록 (서버 destination 테이블) → {id: (이름, 위도, 경도)}
+Future<Map<int, (String, double, double)>> fetchDestinations() async {
+  final res = await http.get(Uri.parse('$apiBase/destinations')).timeout(const Duration(seconds: 10));
+  if (res.statusCode != 200) throw Exception('서버 오류 (${res.statusCode})');
+  final list = jsonDecode(utf8.decode(res.bodyBytes)) as List;
+  return {
+    for (final d in list)
+      d['dest_id'] as int: (
+        d['name'] as String,
+        (d['lat'] as num).toDouble(),
+        (d['lng'] as num).toDouble(),
+      ),
+  };
 }

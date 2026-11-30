@@ -17,6 +17,7 @@
     넓이·신축은 기본값 0 → 사용자가 올렸을 때만 반영
 """
 import os
+from contextlib import contextmanager
 from datetime import date
 from typing import Optional
 
@@ -57,14 +58,25 @@ class SearchRequest(BaseModel):
     weight_new: float = Field(0.0, ge=0, le=1, description="신축 중요도 (안 넣으면 0)")
 
 
-def get_conn():
-    return psycopg2.connect(**DB, cursor_factory=psycopg2.extras.RealDictCursor)
+@contextmanager
+def db_cursor():
+    """요청마다 DB 연결을 열고, 끝나면 반드시 닫음 (안 닫으면 연결이 쌓여 접속이 막힘)"""
+    try:
+        conn = psycopg2.connect(**DB, cursor_factory=psycopg2.extras.RealDictCursor)
+    except UnicodeDecodeError:
+        # 윈도우 한국어 환경에서 PostgreSQL 오류 메시지(한글)를 못 읽을 때
+        raise HTTPException(500, "DB 접속 실패: PostgreSQL이 켜져 있는지, 연결 수가 넘치지 않았는지 확인해 주세요")
+    try:
+        with conn, conn.cursor() as cur:
+            yield cur
+    finally:
+        conn.close()
 
 
 @app.get("/destinations")
 def destinations():
     """앱의 학교 선택 목록"""
-    with get_conn() as conn, conn.cursor() as cur:
+    with db_cursor() as cur:
         cur.execute("SELECT dest_id, name, ST_Y(geom) AS lat, ST_X(geom) AS lng FROM destination ORDER BY dest_id")
         return cur.fetchall()
 
@@ -83,15 +95,19 @@ def parse(req: ParseRequest):
 
 
 @app.get("/facilities")
-def facilities(lat: float, lng: float, radius: int = 1000):
-    """지도에 아이콘으로 보여 줄 치안 시설(CCTV, 보안등). 점수에는 쓰지 않음"""
+def facilities(lat: float, lng: float, radius: int = 1000, limit: int = 300):
+    """지도에 아이콘으로 보여 줄 치안 시설(CCTV, 보안등). 점수에는 쓰지 않음
+    아이콘이 너무 많으면 앱(특히 에뮬레이터)이 멈춰서, 가까운 순으로 최대 limit개만"""
     radius = max(100, min(radius, 3000))
-    with get_conn() as conn, conn.cursor() as cur:
+    limit = max(1, min(limit, 500))
+    with db_cursor() as cur:
         cur.execute("""
             SELECT facility_id, kind, ST_Y(geom) AS lat, ST_X(geom) AS lng, count
             FROM facility
             WHERE ST_DWithin(geom::geography, ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography, %s)
-        """, (lng, lat, radius))
+            ORDER BY geom <-> ST_SetSRID(ST_MakePoint(%s, %s), 4326)
+            LIMIT %s
+        """, (lng, lat, radius, lng, lat, limit))
         return cur.fetchall()
 
 
@@ -188,7 +204,7 @@ def search(req: SearchRequest):
               "max_deposit": req.max_deposit, "max_rent": req.max_rent,
               "min_area_m2": req.min_area_m2}
 
-    with get_conn() as conn, conn.cursor() as cur:
+    with db_cursor() as cur:
         cur.execute("SELECT 1 FROM destination WHERE dest_id = %s", (req.destination_id,))
         if cur.fetchone() is None:
             raise HTTPException(404, "없는 목적지예요")
@@ -231,7 +247,7 @@ def search(req: SearchRequest):
     my_ranking = rank(candidates, my_weights)
 
     # ④ 화면용 정보: 매물 주변 치안 시설 개수 (점수에는 영향 없음)
-    with get_conn() as conn, conn.cursor() as cur:
+    with db_cursor() as cur:
         add_nearby_counts(cur, base_ranking, my_ranking)
 
     return {

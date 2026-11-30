@@ -1,0 +1,14 @@
+[
+  {"text": "월세 오십 이하로 찾아 주세요", "destination": null, "top": null, "max_rent": 50},
+  {"text": "보증금 천에 월세 사십 정도면 좋겠어요", "destination": null, "top": null, "max_rent": 40},
+  {"text": "0.8km 안쪽이면 좋겠어요", "destination": null, "top": null, "max_distance_m": 800},
+  {"text": "안양대 근처가 아니어도 돼요, 그냥 싼 데", "destination": null, "top": "budget"},
+  {"text": "한세대 다니는데 싼 방 있나요", "destination": null, "top": "budget"},
+  {"text": "연성대 다니는 친구랑 같이 살 거라 넓어야 해요", "destination": 4, "top": "area"},
+  {"text": "대림대 다니는데 통학은 버스 타도 되고 돈이 제일 문제예요", "destination": 3, "top": "budget"},
+  {"text": "넓은 건 상관없고 학교 바로 앞이면 돼요", "destination": null, "top": "distance"},
+  {"text": "안양대랑 성결대 중간쯤이면 좋겠어요", "destination": null, "top": null},
+  {"text": "역세권이면 좋겠어요", "destination": null, "top": null},
+  {"text": "비싸도 되니까 넓고 새 건물이면 좋겠어요", "destination": null, "top": null},
+  {"text": "학교에서 너무 멀지만 않으면 돼요", "destination": null, "top": null}
+]

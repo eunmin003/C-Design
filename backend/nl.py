@@ -9,6 +9,7 @@ LLM은 '조건과 중요도'만 만들고, 점수·순위 계산은 server.py의
 import json
 import os
 import re
+import time
 
 import requests
 from dotenv import load_dotenv
@@ -26,11 +27,13 @@ DEFAULT_IMPORTANCE = {"distance": 3, "budget": 3, "area": 0, "new": 0}
 DESTINATIONS = {
     1: ["안양대학교", "안양대", "안대"],
     2: ["성결대학교", "성결대"],
+    3: ["대림대학교", "대림대"],
+    4: ["연성대학교", "연성대"],
 }
 
 PROMPT = """너는 자취방 추천 앱의 '조건 변환기'야. 사용자 문장을 아래 JSON 조건으로만 바꿔. 추천이나 설명은 하지 마.
 
-[목적지] 다음 중 하나의 정식 이름, 언급이 없으면 null: 안양대학교, 성결대학교
+[목적지] 다음 중 하나의 정식 이름, 언급이 없으면 null: {schools}
 [조건] 문장에 숫자가 있을 때만 채우고, 없으면 null
 - max_rent: 월세 상한(만 원, 정수). 예) "월세 40 이하" → 40, "50만 원까지" → 50
 - max_distance_m: 학교까지 거리 상한(m, 정수). 예) "1km 이내" → 1000, "걸어서 10분" → 800
@@ -93,24 +96,34 @@ def call_gemini(text):
     if not GEMINI_KEY:
         raise NLError(".env 에 GEMINI_API_KEY 가 없어요")
     body = {
-        "contents": [{"role": "user", "parts": [{"text": PROMPT.format(text=text)}]}],
+        "contents": [{"role": "user", "parts": [{"text": PROMPT.format(
+            text=text, schools=", ".join(names[0] for names in DESTINATIONS.values()))}]}],
         "generationConfig": {
             "temperature": 0,
             "responseMimeType": "application/json",
             "responseSchema": RESPONSE_SCHEMA,
         },
     }
-    try:
-        res = requests.post(
-            GEMINI_URL.format(model=GEMINI_MODEL),
-            headers={"x-goog-api-key": GEMINI_KEY, "Content-Type": "application/json"},
-            json=body,
-            timeout=20,
-        )
-    except requests.RequestException as e:
-        raise NLError(f"Gemini 연결 실패 ({type(e).__name__})") from None
+    res = None
+    waits = [3, 8]  # 붐빔(503)·한도(429)·끊김이면 3초, 8초 쉬고 다시 (최대 3번 시도)
+    for attempt in range(len(waits) + 1):
+        try:
+            res = requests.post(
+                GEMINI_URL.format(model=GEMINI_MODEL),
+                headers={"x-goog-api-key": GEMINI_KEY, "Content-Type": "application/json"},
+                json=body,
+                timeout=60,
+            )
+            if res.status_code not in (429, 500, 503) or attempt == len(waits):
+                break
+        except requests.RequestException as e:
+            if attempt == len(waits):
+                raise NLError(f"Gemini 연결 실패 ({type(e).__name__})") from None
+        time.sleep(waits[attempt])
+    if res.status_code in (429, 503):
+        raise NLError("AI 서버가 지금 붐벼요. 잠시 후 다시 시도하거나 슬라이더로 직접 설정해 주세요")
     if res.status_code == 404:
-        raise NLError(f"모델 '{GEMINI_MODEL}'을 찾을 수 없어요. .env 에 GEMINI_MODEL 을 AI Studio의 모델 이름으로 넣어 주세요")
+        raise NLError(f"모델 '{GEMINI_MODEL}'을 쓸 수 없어요. .env 의 GEMINI_MODEL 을 바꿔 주세요. 구글 응답: {res.text[:200]}")
     if res.status_code != 200:
         raise NLError(f"Gemini 오류 (HTTP {res.status_code}): {res.text[:200]}")
     try:

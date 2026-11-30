@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_naver_map/flutter_naver_map.dart';
 
 import 'api.dart';
+import 'chick.dart';
+import 'favorites.dart';
 import 'secrets.dart';
+import 'tabs.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -21,8 +24,8 @@ class MyApp extends StatelessWidget {
     return MaterialApp(
       title: '꽉BBANG',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorSchemeSeed: Colors.indigo, useMaterial3: true),
-      home: const MapScreen(),
+      theme: buildTheme(),
+      home: const RootScreen(),
     );
   }
 }
@@ -36,10 +39,23 @@ class MapScreen extends StatefulWidget {
 
 class _MapScreenState extends State<MapScreen> {
   // 목적지 (DB destination 테이블과 같은 id)
-  static const schools = {
-    1: ('안양대학교', NLatLng(37.3917, 126.9193)),
-    2: ('성결대학교', NLatLng(37.3800, 126.9286)),
+  // 서버에서 받아 오기 전 기본값 (불러오면 대림대·연성대·한세대 등이 추가됨)
+  Map<int, (String, NLatLng)> schools = {
+    1: ('안양대학교', const NLatLng(37.3917, 126.9193)),
   };
+
+  Future<void> _loadSchools() async {
+    try {
+      final list = await fetchDestinations();
+      if (list.isEmpty || !mounted) return;
+      setState(() {
+        schools = {for (final e in list.entries) e.key: (e.value.$1, NLatLng(e.value.$2, e.value.$3))};
+        if (!schools.containsKey(_destId)) _destId = schools.keys.first;
+      });
+    } catch (e) {
+      debugPrint('학교 목록 불러오기 실패: $e');
+    }
+  }
   int _destId = 1;
   NLatLng get _schoolPos => schools[_destId]!.$2;
   String get _schoolName => schools[_destId]!.$1;
@@ -73,6 +89,7 @@ class _MapScreenState extends State<MapScreen> {
           : '${(_distLimit / 1000).toStringAsFixed(_distLimit % 1000 == 0 ? 0 : 2)}km 이내';
   String get _areaText => _minPyeong <= areaMin ? '제한 없음' : '${_minPyeong.round()}평 이상';
   bool _loading = false;
+  String? _error; // 검색 실패 이유 (결과 없음과 구분해서 보여 줌)
   List<Room> _rooms = []; // 지금 지도·목록에 보이는 순위
 
   // 비교 화면: 서버가 주는 두 순위
@@ -121,7 +138,8 @@ class _MapScreenState extends State<MapScreen> {
   /// 확인 화면: AI가 바꾼 값을 보여 주고, 사용자가 적용하거나 취소
   void _showConfirm(ParsedCondition p) {
     final rows = <String>[
-      if (p.destinationId != null) '학교: ${schools[p.destinationId]!.$1}',
+      if (p.destinationId != null && schools.containsKey(p.destinationId))
+        '학교: ${schools[p.destinationId]!.$1}',
       if (p.maxRent != null) '월세: ${p.maxRent}만 원 이하',
       if (p.maxDistanceM != null) '학교까지: ${p.maxDistanceM}m 이내',
       if (p.minPyeong != null) '평수: ${p.minPyeong!.round()}평 이상',
@@ -135,7 +153,13 @@ class _MapScreenState extends State<MapScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('이렇게 이해했어요', style: Theme.of(ctx).textTheme.titleLarge),
+            Row(
+              children: [
+                const Chick(size: 36, happy: true),
+                const SizedBox(width: 8),
+                Text('이렇게 이해했어요!', style: Theme.of(ctx).textTheme.titleLarge),
+              ],
+            ),
             const SizedBox(height: 4),
             const Text('맞는지 확인해 주세요. 적용한 뒤에도 슬라이더로 바로 고칠 수 있어요.',
                 style: TextStyle(fontSize: 12, color: Colors.grey)),
@@ -164,7 +188,7 @@ class _MapScreenState extends State<MapScreen> {
               const Padding(
                 padding: EdgeInsets.only(top: 8),
                 child: Text('개인정보(전화번호 등)는 가리고 보냈어요',
-                    style: TextStyle(fontSize: 12, color: Colors.indigo)),
+                    style: TextStyle(fontSize: 12, color: kBrown)),
               ),
             ...p.warnings.map((w) => Padding(
                   padding: const EdgeInsets.only(top: 4),
@@ -199,7 +223,9 @@ class _MapScreenState extends State<MapScreen> {
 
   /// ③ 확인된 값을 슬라이더·중요도에 넣고 → 기존 고정 수식으로 추천
   void _applyParsed(ParsedCondition p) {
-    if (p.destinationId != null) _changeSchool(p.destinationId!);
+    if (p.destinationId != null && schools.containsKey(p.destinationId)) {
+      _changeSchool(p.destinationId!);
+    }
     setState(() {
       if (p.maxRent != null) _rentLimit = p.maxRent!.clamp(rentMin.toInt(), rentMax.toInt()).toDouble();
       if (p.maxDistanceM != null) _distLimit = p.maxDistanceM!.clamp(distMin.toInt(), distMax.toInt()).toDouble();
@@ -252,12 +278,12 @@ class _MapScreenState extends State<MapScreen> {
   Future<void> _loadFacilities() async {
     if (_facilities.isNotEmpty) return;
     try {
-      _cctvIcon ??= await _emojiIcon('📹', Colors.indigo);
+      _cctvIcon ??= await _emojiIcon('📹', kBrown);
       _lightIcon ??= await _emojiIcon('💡', Colors.amber);
       _facilities = await fetchFacilities(
         lat: _schoolPos.latitude,
         lng: _schoolPos.longitude,
-        radius: 1500,
+        radius: 700, // 에뮬레이터가 버벅이지 않게 학교 주변만
       );
     } catch (e) {
       debugPrint('치안 시설 불러오기 실패: $e');
@@ -265,7 +291,10 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   Future<void> _search() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       final result = await searchRooms(
         destinationId: _destId,
@@ -288,6 +317,9 @@ class _MapScreenState extends State<MapScreen> {
       await _drawMarkers();
     } catch (e) {
       if (!mounted) return;
+      setState(() => _error = '$e'.contains('서버 오류')
+          ? '서버에서 오류가 났어요\nDB(PostgreSQL)가 켜져 있는지 확인해 주세요'
+          : '서버에 연결할 수 없어요\n서버(uvicorn)가 켜져 있는지 확인해 주세요');
       final msg = '$e'.contains('서버 오류')
           ? '서버에서 오류가 났어요. uvicorn 터미널의 빨간 오류를 확인해 주세요.\n$e'
           : '서버에 연결할 수 없어요. 서버(uvicorn)가 켜져 있는지 확인해 주세요.\n$e';
@@ -316,7 +348,7 @@ class _MapScreenState extends State<MapScreen> {
         id: 'tx_${room.txId}',
         position: NLatLng(room.lat, room.lng),
         caption: NOverlayCaption(text: '${room.rank}위'),
-        iconTintColor: room.approxLocation ? Colors.orange : Colors.indigo,
+        iconTintColor: room.approxLocation ? kBrown : kYellowDeep, // 정확한 위치: 노랑, 위치 대략: 갈색
       );
       marker.setOnTapListener((_) => _showRoom(room));
       overlays.add(marker);
@@ -355,8 +387,26 @@ class _MapScreenState extends State<MapScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('${room.rank}위 · ${room.dong} ${room.houseType}',
-                style: Theme.of(context).textTheme.titleLarge),
+            Row(
+              children: [
+                Expanded(
+                  child: Text('${room.rank}위 · ${room.dong} ${room.houseType}',
+                      style: Theme.of(context).textTheme.titleLarge),
+                ),
+                // 찜 버튼 (누르면 바로 색이 바뀜)
+                ValueListenableBuilder<List<Room>>(
+                  valueListenable: Favorites.instance.list,
+                  builder: (_, __, ___) {
+                    final on = Favorites.instance.contains(room);
+                    return IconButton(
+                      icon: Icon(on ? Icons.favorite : Icons.favorite_border, color: Colors.pink),
+                      tooltip: on ? '찜 해제' : '찜하기',
+                      onPressed: () => Favorites.instance.toggle(room),
+                    );
+                  },
+                ),
+              ],
+            ),
             const SizedBox(height: 8),
             Text('보증금 ${room.deposit}만 원 / 월세 ${room.rent}만 원'),
             Text('학교까지 약 ${room.distance}m (직선거리)'),
@@ -473,7 +523,7 @@ class _MapScreenState extends State<MapScreen> {
           margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: Colors.indigo.withOpacity(0.06),
+            color: kYellowSoft,
             borderRadius: BorderRadius.circular(12),
           ),
           child: Column(
@@ -494,7 +544,7 @@ class _MapScreenState extends State<MapScreen> {
           final Widget change;
           if (before == null) {
             change = const Text('새로 진입',
-                style: TextStyle(color: Colors.indigo, fontWeight: FontWeight.bold));
+                style: TextStyle(color: kBrown, fontWeight: FontWeight.bold));
           } else if (before == r.rank) {
             change = const Text('– 그대로', style: TextStyle(color: Colors.grey));
           } else {
@@ -502,7 +552,7 @@ class _MapScreenState extends State<MapScreen> {
             change = Text(
               '${up ? '▲' : '▼'} ${(before - r.rank).abs()} (기본 $before위)',
               style: TextStyle(
-                color: up ? Colors.blue[700] : Colors.orange[800],
+                color: up ? Colors.blue[700] : Colors.deepOrange[700],
                 fontWeight: FontWeight.bold,
               ),
             );
@@ -524,7 +574,10 @@ class _MapScreenState extends State<MapScreen> {
 
   Widget _rankList() {
     if (_rooms.isEmpty) {
-      return Center(child: Text(_loading ? '' : '조건에 맞는 결과가 없어요'));
+      if (!_loading && _error != null) return ChickMessage(_error!, size: 40);
+      return _loading
+          ? const ChickMessage('방을 찾고 있어요…', size: 40)
+          : const ChickMessage('조건에 맞는 방이 없어요\n월세나 거리 조건을 조금 넓혀 볼까요?', size: 40);
     }
     return ListView.builder(
       itemCount: _rooms.length,
@@ -544,6 +597,16 @@ class _MapScreenState extends State<MapScreen> {
           subtitle: Text('보증금 ${r.deposit} / 월세 ${r.rent} · '
               '${r.areaM2 != null ? '${(r.areaM2! / pyeong).toStringAsFixed(1)}평 · ' : ''}'
               '학교까지 ${r.distance}m'),
+          trailing: ValueListenableBuilder<List<Room>>(
+            valueListenable: Favorites.instance.list,
+            builder: (_, __, ___) {
+              final on = Favorites.instance.contains(r);
+              return IconButton(
+                icon: Icon(on ? Icons.favorite : Icons.favorite_border, color: Colors.pink),
+                onPressed: () => Favorites.instance.toggle(r),
+              );
+            },
+          ),
           onTap: () {
             _moveTo(r); // 지도를 그 매물 위치로 옮기고
             _showRoom(r); // 정보창도 같이 띄움
@@ -585,25 +648,60 @@ class _MapScreenState extends State<MapScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('꽉BBANG')),
+      appBar: AppBar(title: const ChickTitle('꽉BBANG')),
       body: Column(
         children: [
           // 지도
           Expanded(
-            flex: 5,
-            child: NaverMap(
-              options: NaverMapViewOptions(
-                initialCameraPosition: NCameraPosition(target: schools[1]!.$2, zoom: 14),
-              ),
-              onMapReady: (controller) {
-                _map = controller;
-                _search();
-              },
+            flex: 4,
+            child: Stack(
+              children: [
+                NaverMap(
+                  options: NaverMapViewOptions(
+                    initialCameraPosition: NCameraPosition(target: schools[1]!.$2, zoom: 14),
+                  ),
+                  onMapReady: (controller) async {
+                    _map = controller;
+                    await _loadSchools();
+                    _search();
+                  },
+                ),
+                // 확대 · 축소 버튼 (두 손가락으로 벌려도 확대됨)
+                Positioned(
+                  right: 10,
+                  bottom: 10,
+                  child: Column(
+                    children: [
+                      FloatingActionButton.small(
+                        heroTag: 'zoom_in',
+                        backgroundColor: Colors.white,
+                        foregroundColor: kInk,
+                        tooltip: '확대',
+                        onPressed: () => _map?.updateCamera(NCameraUpdate.zoomIn()),
+                        child: const Icon(Icons.add),
+                      ),
+                      const SizedBox(height: 6),
+                      FloatingActionButton.small(
+                        heroTag: 'zoom_out',
+                        backgroundColor: Colors.white,
+                        foregroundColor: kInk,
+                        tooltip: '축소',
+                        onPressed: () => _map?.updateCamera(NCameraUpdate.zoomOut()),
+                        child: const Icon(Icons.remove),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
 
           // 조건
-          Padding(
+          // 조건 영역: 높이를 제한하고 안에서 스크롤 (하단 탭까지 들어가도 화면이 넘치지 않게)
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 230),
+            child: SingleChildScrollView(
+            child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
             child: Column(
               children: [
@@ -631,7 +729,9 @@ class _MapScreenState extends State<MapScreen> {
                   ],
                 ),
                 const SizedBox(height: 4),
-                Row(
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
                   children: [
                     const SizedBox(width: 64, child: Text('학교')),
                     ...schools.entries.map((e) => Padding(
@@ -646,6 +746,7 @@ class _MapScreenState extends State<MapScreen> {
                           ),
                         )),
                   ],
+                  ),
                 ),
                 _limitSlider(
                   label: '월세',
@@ -698,7 +799,7 @@ class _MapScreenState extends State<MapScreen> {
                         Expanded(
                           child: Text(_importanceSummary, overflow: TextOverflow.ellipsis),
                         ),
-                        const Text('중요도 조절 >', style: TextStyle(color: Colors.indigo)),
+                        const Text('중요도 조절 >', style: TextStyle(color: kBrown, fontWeight: FontWeight.bold)),
                       ],
                     ),
                   ),
@@ -711,6 +812,8 @@ class _MapScreenState extends State<MapScreen> {
                   ),
                 ),
               ],
+            ),
+          ),
             ),
           ),
 
