@@ -1,0 +1,1 @@
+const naverClientId = 'ysvhxufkot';

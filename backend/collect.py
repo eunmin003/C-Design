@@ -69,22 +69,34 @@ def to_float(text):
     return float(text) if text else None
 
 
+def get_with_retry(url, params, tries=3):
+    """연결이 잠깐 끊겨도 최대 3번까지 다시 시도"""
+    for attempt in range(1, tries + 1):
+        try:
+            res = requests.get(url, params=params, timeout=30)
+            res.raise_for_status()
+            return res
+        except requests.RequestException as e:
+            if attempt == tries:
+                # 오류 메시지에 인증키가 찍히지 않게 종류만 표시
+                raise RuntimeError(f"연결 실패 ({type(e).__name__}), {tries}번 시도함") from None
+            time.sleep(3 * attempt)
+
+
 def fetch(url, lawd_cd, deal_ymd):
     """API 한 번(구 1개 + 1개월) 호출. 1000건 넘으면 다음 페이지까지 받음"""
     items, page = [], 1
     while True:
-        res = requests.get(
+        res = get_with_retry(
             url,
-            params={
+            {
                 "serviceKey": SERVICE_KEY,
                 "LAWD_CD": lawd_cd,
                 "DEAL_YMD": deal_ymd,
                 "numOfRows": 1000,
                 "pageNo": page,
             },
-            timeout=30,
         )
-        res.raise_for_status()
         root = ET.fromstring(res.content)
 
         code = root.findtext(".//resultCode")
