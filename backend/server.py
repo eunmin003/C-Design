@@ -37,6 +37,7 @@ DB = dict(
     dbname=os.getenv("DB_NAME", "kkwakbbang"),
     user=os.getenv("DB_USER", "postgres"),
     password=os.getenv("DB_PASSWORD"),
+    sslmode=os.getenv("DB_SSLMODE", "prefer"),
 )
 
 DEFAULT_MAX_DISTANCE = 3000   # 통학거리 상한을 안 넣으면 3km
