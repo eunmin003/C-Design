@@ -4,7 +4,12 @@ import 'package:http/http.dart' as http;
 
 /// 에뮬레이터에서 내 컴퓨터(서버)에 접속하는 주소는 10.0.2.2
 /// (실제 휴대폰으로 테스트할 땐 컴퓨터의 IP로 바꿔야 해요. 예: http://192.168.0.10:8000)
-const apiBase = 'http://10.0.2.2:8000';
+// 서버 주소: 빌드할 때 --dart-define=API_BASE=https://... 로 바꿀 수 있음
+// 아무것도 안 넣으면 에뮬레이터용 내 노트북 주소
+const apiBase = String.fromEnvironment('API_BASE', defaultValue: 'http://10.0.2.2:8000');
+
+// 무료 서버는 15분 동안 안 쓰면 잠들고, 깨어나는 데 1분 가까이 걸림 → 넉넉히 기다림
+const _wakeTimeout = Duration(seconds: 90);
 
 class Room {
   final int txId;
@@ -103,7 +108,7 @@ Future<SearchResult> searchRooms({
           'weight_new': weightNew,
         }),
       )
-      .timeout(const Duration(seconds: 15));
+      .timeout(_wakeTimeout);
   if (res.statusCode != 200) {
     throw Exception('서버 오류 (${res.statusCode})');
   }
@@ -134,7 +139,7 @@ Future<List<Facility>> fetchFacilities({
     'lng': '$lng',
     'radius': '$radius',
   });
-  final res = await http.get(uri).timeout(const Duration(seconds: 15));
+  final res = await http.get(uri).timeout(_wakeTimeout);
   if (res.statusCode != 200) {
     throw Exception('서버 오류 (${res.statusCode})');
   }
@@ -184,7 +189,7 @@ Future<ParsedCondition> parseText(String text) async {
 
 /// 학교 목록 (서버 destination 테이블) → {id: (이름, 위도, 경도)}
 Future<Map<int, (String, double, double)>> fetchDestinations() async {
-  final res = await http.get(Uri.parse('$apiBase/destinations')).timeout(const Duration(seconds: 10));
+  final res = await http.get(Uri.parse('$apiBase/destinations')).timeout(_wakeTimeout);
   if (res.statusCode != 200) throw Exception('서버 오류 (${res.statusCode})');
   final list = jsonDecode(utf8.decode(res.bodyBytes)) as List;
   return {
